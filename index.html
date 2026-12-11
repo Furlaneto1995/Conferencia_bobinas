@@ -861,7 +861,7 @@
       </div>
       <div class="header">
         <!-- A cada atualização, manter a versão abaixo igual à de sw.js. -->
-        <h1><span class="header-title-icon" aria-hidden="true">📦</span> <span class="header-title-text">Conferência de Bobinas</span> <span class="app-version" aria-label="Versão do aplicativo 29">v29</span></h1>
+        <h1><span class="header-title-icon" aria-hidden="true">📦</span> <span class="header-title-text">Conferência de Bobinas</span> <span class="app-version" aria-label="Versão do aplicativo 31">v31</span></h1>
         <p>Sistema de conferência por código de barras</p>
       </div>
       <div class="section" id="sectionImport">
@@ -5021,7 +5021,7 @@ ${"=".repeat(95)}
         if (photoError) return;
         if (naoPrevistaPendente) naoPrevistaPhotoSaving = true;
         try {
-          const savedPhoto = await savePhotosExtra(data.fullCode, pendingAlertPhotoEtiqueta, pendingAlertPhotoBobina, { requireBoth: naoPrevistaPendente });
+          const savedPhoto = await savePhotosExtra(data.fullCode, pendingAlertPhotoEtiqueta, pendingAlertPhotoBobina, { requireBoth: naoPrevistaPendente, address: loc });
           if (naoPrevistaPendente && !savedPhoto) { document.getElementById("alertPhotoSaveError").style.display = "block"; return; }
           document.getElementById("alertPhotoSaveError").style.display = "none";
           // A foto já está salva no aparelho; o envio acompanha a fila do alerta
@@ -6262,19 +6262,26 @@ ${"=".repeat(95)}
       }
       function loadImgData(src) { return new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = src; }); }
       function drawContain(ctx, img, x, y, w, h) { const r = Math.min(w / img.width, h / img.height), nw = img.width * r, nh = img.height * r; ctx.drawImage(img, x + (w - nw) / 2, y + (h - nh) / 2, nw, nh); }
-      async function combinePhotosHalf(code, photoEtiqueta, photoBobina) {
-        const [etq, bob] = await Promise.all([loadImgData(photoEtiqueta), loadImgData(photoBobina)]); const maxW = 900; const labelH = 44;
+      async function combinePhotosHalf(code, photoEtiqueta, photoBobina, address = "") {
+        const endereco = String(address || "").replace(/\s+/g, " ").trim();
+        const [etq, bob] = await Promise.all([loadImgData(photoEtiqueta), loadImgData(photoBobina)]); const maxW = 900; const labelH = endereco ? 84 : 44;
         const etqRatio = Math.min(maxW / etq.width, 1), bobRatio = Math.min(maxW / bob.width, 1);
         const etqH = Math.round(etq.height * etqRatio), bobH = Math.round(bob.height * bobRatio);
         const canvas = document.createElement("canvas"); canvas.width = maxW; canvas.height = labelH + etqH + labelH + bobH; const ctx = canvas.getContext("2d");
         ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height); drawContain(ctx, etq, 0, labelH, maxW, etqH); drawContain(ctx, bob, 0, labelH + etqH + labelH, maxW, bobH); ctx.fillStyle = "rgba(0,0,0,.75)"; ctx.fillRect(0, 0, maxW, labelH); ctx.fillRect(0, labelH + etqH, maxW, labelH); ctx.fillStyle = "#fff"; ctx.font = "bold 22px Arial"; ctx.fillText("ETIQUETA • " + code, 16, 28); ctx.fillText("BOBINA • " + code, 16, labelH + etqH + 28);
+        if (endereco) {
+          // Endereço informado pelo usuário, gravado nas duas faixas (a largura máxima comprime textos longos).
+          ctx.fillStyle = "#fde047"; ctx.font = "bold 30px Arial";
+          ctx.fillText("ENDEREÇO: " + endereco, 16, 68, maxW - 32);
+          ctx.fillText("ENDEREÇO: " + endereco, 16, labelH + etqH + 68, maxW - 32);
+        }
         return canvas.toDataURL("image/jpeg", 0.72);
       }
-      async function savePhotosExtra(code, photoEtiqueta, photoBobina, { requireBoth = false } = {}) {
+      async function savePhotosExtra(code, photoEtiqueta, photoBobina, { requireBoth = false, address = "" } = {}) {
         const key = String(code || ""), previousPhoto = photoMemoryCache[key];
         if (requireBoth && (!photoEtiqueta || !photoBobina)) return false;
         try {
-          const combined = await combinePhotosHalf(key, photoEtiqueta, photoBobina);
+          const combined = await combinePhotosHalf(key, photoEtiqueta, photoBobina, address);
           const savedIndexed = await photoStoreSet(key, combined);
           let savedLocal = false;
           try { localStorage.setItem("photo_" + key, combined); savedLocal = !!localStorage.getItem("photo_" + key); } catch (e) { console.warn("localStorage sem espaço para foto:", e); }
@@ -6510,7 +6517,7 @@ ${"=".repeat(95)}
         if (hasError) { camVibrate("notfound"); return; }
         if (!S.primeiraLeituraEmLocal && !S.horarioLegado && !(S.scanned || []).length) recordConferenceReading();
         if (camManualMode === "manualFound" && camManualSelectedCode) {
-          const code = camManualSelectedCode, time = new Date().toLocaleTimeString("pt-BR"), savedPhoto = await savePhotosExtra(code, camCurrentPhotoEtiqueta, camCurrentPhotoBobina);
+          const code = camManualSelectedCode, time = new Date().toLocaleTimeString("pt-BR"), savedPhoto = await savePhotosExtra(code, camCurrentPhotoEtiqueta, camCurrentPhotoBobina, { address: loc });
           if (categoriaKey) setManualCategoryForCode(code, categoriaKey, { persist: false });
           S.checked.add(code); S.scanned.unshift({ code, time, status: "found", manual: true, location: loc, observation: obs, hasPhoto: savedPhoto, hasPhotoEtiqueta: savedPhoto, hasPhotoBobina: savedPhoto, ...(categoriaKey ? { categoriaKey, categoria: coilCategoryLabel(categoriaKey), categoriaInformada: true } : {}) });
           if (!savedPhoto) notify("Foto não foi salva. Não vai sair no exportador.", "warning");
@@ -6520,7 +6527,7 @@ ${"=".repeat(95)}
           if (!getExtraScan(code)?.informacoesPendentes) { notify("Esta não prevista já foi concluída ou não está mais disponível.", "warning"); return; }
           naoPrevistaPhotoSaving = true;
           let savedPhoto = false;
-          try { savedPhoto = await savePhotosExtra(code, camCurrentPhotoEtiqueta, camCurrentPhotoBobina, { requireBoth: true }); }
+          try { savedPhoto = await savePhotosExtra(code, camCurrentPhotoEtiqueta, camCurrentPhotoBobina, { requireBoth: true, address: loc }); }
           finally { naoPrevistaPhotoSaving = false; }
           if (!savedPhoto) { document.getElementById("camPhotoSaveError").style.display = "block"; notify("Não foi possível salvar as duas fotos. Verifique o espaço do aparelho e tente novamente.", "error"); return; }
           document.getElementById("camPhotoSaveError").style.display = "none";
@@ -6671,7 +6678,7 @@ ${"=".repeat(95)}
         if (photoError) return;
         naoPrevistaPhotoSaving = true;
         let savedPhoto = false;
-        try { savedPhoto = await savePhotosExtra(code, pendingExtraMainPhotoEtiqueta, pendingExtraMainPhotoBobina, { requireBoth: true }); }
+        try { savedPhoto = await savePhotosExtra(code, pendingExtraMainPhotoEtiqueta, pendingExtraMainPhotoBobina, { requireBoth: true, address: loc }); }
         finally { naoPrevistaPhotoSaving = false; }
         if (!savedPhoto) { document.getElementById("locPhotoSaveError").style.display = "block"; notify("Não foi possível salvar as duas fotos. Verifique o espaço do aparelho e tente novamente.", "error"); return; }
         document.getElementById("locPhotoSaveError").style.display = "none";
